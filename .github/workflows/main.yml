@@ -2,7 +2,7 @@ name: Build Android Kernel (oppo6765)
 
 on:
   push:
-    branches: [ c05-clang13 ]
+    branches: [ c05-clang18 ]
   workflow_dispatch:
 
 jobs:
