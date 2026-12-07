@@ -1,0 +1,68 @@
+name: Build Android Kernel (oppo6765)
+
+on:
+  push:
+    branches: [ c05-clang13 ]
+  workflow_dispatch:
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-22.04
+
+    env:
+      SOURCE_ROOT: ${{ github.workspace }}/source
+      DEFCONFIG: oppo6765_defconfig
+      COMPILE_PLATFORM: oppo6765
+      OPPO_COMPILE_PLATFORM: oppo6765
+      KERNEL_ARCH: arm64
+      ARCH: arm64
+      CLANG_TRIPLE: aarch64-linux-gnu-
+
+    steps:
+      - name: 1. Checkout Source Kernel
+        uses: actions/checkout@v4
+        with:
+          path: source/kernel
+          fetch-depth: 1
+
+      - name: 2. Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git gnupg gperf libelf-dev liblz4-tool libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3
+
+      - name: 3. Clone Toolchain & Prebuilts
+        run: |
+          mkdir -p ${{ env.SOURCE_ROOT }}/prebuilts
+          cd ${{ env.SOURCE_ROOT }}/prebuilts
+          git clone --depth=1 -b android-11.0.0_r48 https://googlesource.com
+          git clone --depth=1 -b android-11.0.0_r48 https://googlesource.com
+          git clone --depth=1 -b android-11.0.0_r48 https://googlesource.com
+
+      - name: 4. Build Kernel & DTB
+        run: |
+          export PATH="${SOURCE_ROOT}/prebuilts/clang/host/linux-x86/clang-r383902/bin:${SOURCE_ROOT}/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin:/usr/bin:/bin:$PATH"
+          export MAKE_PATH="${SOURCE_ROOT}/prebuilts/build-tools/linux-x86/bin/"
+          export CROSS_COMPILE="${SOURCE_ROOT}/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin/aarch64-linux-androidkernel-"
+          export KERNEL_DIR="${SOURCE_ROOT}/kernel-4.19"
+          export KERNEL_OUT="${SOURCE_ROOT}/kernel_out"
+          export KERNEL_SRC="${KERNEL_OUT}"
+          export OUT_DIR="${KERNEL_OUT}"
+          export TARGET_INCLUDES="${TARGET_KERNEL_MAKE_CFLAGS}"
+          export TARGET_LINCLUDES="${TARGET_KERNEL_MAKE_LDFLAGS}"
+          export TARGET_KERNEL_MAKE_ENV="LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CC=${SOURCE_ROOT}/prebuilts/clang/host/linux-x86/clang-r383902/bin/clang"
+
+          # Generate Defconfig
+          cd ${KERNEL_DIR}
+          ${MAKE_PATH}make O=${OUT_DIR} ${TARGET_KERNEL_MAKE_ENV} HOSTLDFLAGS="${TARGET_LINCLUDES}" ARCH=${ARCH} CROSS_COMPILE=${CROSS_COMPILE} ${DEFCONFIG}
+
+          # Compile Kernel
+          cd ${OUT_DIR}
+          ${MAKE_PATH}make -j$(nproc) ARCH=${ARCH} CROSS_COMPILE=${CROSS_COMPILE} HOSTCFLAGS="${TARGET_INCLUDES}" HOSTLDFLAGS="${TARGET_LINCLUDES}" O=${OUT_DIR} ${TARGET_KERNEL_MAKE_ENV}
+
+      - name: 5. Upload Hasil Build (Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-oppo6765-${{ github.sha }}
+          path: |
+            source/kernel_out/arch/arm64/boot/Image*
+            source/kernel_out/arch/arm64/boot/dts/
