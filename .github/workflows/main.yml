@@ -35,9 +35,11 @@ jobs:
           mkdir -p ${{ env.SOURCE_ROOT }}/prebuilts
           cd ${{ env.SOURCE_ROOT }}/prebuilts
           git clone --depth=1 https://android.googlesource.com/platform/prebuilts/build-tools
-          git clone --depth=1 https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
-          git clone --depth=1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9
-
+          git clone --depth=1 -b android-11.0.0_r48 https://googlesource.com
+          # Menggunakan tag llvm-r383902 agar folder clang-r383902 tersedia
+          git clone --depth=1 -b llvm-r383902 https://googlesource.com
+          git clone --depth=1 -b android-11.0.0_r48 https://googlesource.com
+          
       - name: 4. Build Kernel & DTB
         run: |
           export PATH="${SOURCE_ROOT}/prebuilts/clang/host/linux-x86/clang-r383902/bin:${SOURCE_ROOT}/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin:/usr/bin:/bin:$PATH"
@@ -58,7 +60,7 @@ jobs:
           # Compile Kernel
           cd ${OUT_DIR}
           ${MAKE_PATH}make -j$(nproc) ARCH=${ARCH} CROSS_COMPILE=${CROSS_COMPILE} HOSTCFLAGS="${TARGET_INCLUDES}" HOSTLDFLAGS="${TARGET_LINCLUDES}" O=${OUT_DIR} ${TARGET_KERNEL_MAKE_ENV}
-
+      
       - name: 5. Upload Hasil Build (Artifacts)
         uses: actions/upload-artifact@v4
         with:
