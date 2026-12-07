@@ -32,20 +32,14 @@ jobs:
 
       - name: 3. Clone Toolchain & Prebuilts
         run: |
-          mkdir -p ${{ env.SOURCE_ROOT }}/prebuilts/clang/host/linux-x86/clang-r383902
+          mkdir -p ${{ env.SOURCE_ROOT }}/prebuilts
           cd ${{ env.SOURCE_ROOT }}/prebuilts
 
-          # 1. Unduh build-tools
-          git clone --depth=1 -b android-11.0.0_r48 https://googlesource.com
+          AOSP="https://googlesource.com"
 
-          # 2. Unduh & ekstrak Clang r383902 langsung (jauh lebih cepat & pasti ada)
-          wget -q https://googlesource.com -O clang.tar.gz
-          tar -xzf clang.tar.gz -C ${{ env.SOURCE_ROOT }}/prebuilts/clang/host/linux-x86/clang-r383902
-          rm clang.tar.gz
-
-          # 3. Unduh GCC 4.9 aarch64
-          git clone --depth=1 -b android-11.0.0_r48 https://googlesource.com
-
+          git clone --depth=1 -b android-11.0.0_r1 "${AOSP}/build-tools"
+          git clone --depth=1 -b android-11.0.0_r1 "${AOSP}/clang/host/linux-x86"
+          git clone --depth=1 -b android-11.0.0_r1 "${AOSP}/gcc/linux-x86/aarch64/aarch64-linux-android-4.9"
           
       - name: 4. Build Kernel & DTB
         run: |
