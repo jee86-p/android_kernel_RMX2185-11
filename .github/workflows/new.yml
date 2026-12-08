@@ -10,13 +10,14 @@ jobs:
   build:
     runs-on: ubuntu-22.04 # Ubuntu 22.04 memakai GCC 11/12 sehingga aman dari error GCC 15
 
+    
     steps:
       - name: Checkout Kernel Source
         uses: actions/checkout@v4
         with:
           depth: 1
 
-      - name: Free Up Disk Space (Penting untuk GitHub Runner)
+      - name: Free Up Disk Space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
           sudo apt-get clean
@@ -29,11 +30,20 @@ jobs:
 
       - name: Clone Toolchains & AnyKernel3
         run: |
-          mkdir -p prebuilts
+          # Membuat folder prebuilts dan masuk ke dalamnya agar posisi clone tepat
+          mkdir -p prebuilts && cd prebuilts
+          
+          # Clone build-tools
           git clone --depth=1 https://android.googlesource.com/platform/prebuilts/build-tools
-          git clone --depth=1 https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
-          git clone --depth=1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9
-          # Ganti URL di bawah jika kamu sudah punya repo AnyKernel3 khusus Realme C12
+          
+          # Clone Clang (Kita gunakan branch main-kernel agar mendapatkan versi stabil terbaru)
+          git clone --depth=1 -b main-kernel https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 clang-llvm
+          
+          # Clone GCC 4.9 untuk kompatibilitas fungsionalitas ARM32/ARM64 jika dibutuhkan kernel lama
+          git clone --depth=1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 gcc-arm64
+          
+          # Kembali ke direktori utama sebelum clone AnyKernel
+          cd ..
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3 anykernel3
 
       - name: Compile Kernel
@@ -42,25 +52,34 @@ jobs:
           export SUBARCH=arm64
           export KBUILD_BUILD_USER="github-actions"
           export KBUILD_BUILD_HOST="blackswan"
-          export PATH="$PWD/prebuilts/clang/host/linux-x86/clang-r383902/bin:$PWD/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin:/usr/bin:/bin:$PATH"
+          
+          # Mengarahkan PATH ke struktur folder yang benar sesuai hasil clone di atas
+          # Mencari folder bin di dalam clang-llvm secara dinamis karena versinya (seperti clang-rXXXXXX) bisa berubah
+          CLANG_DIR=$(ls -d $PWD/prebuilts/clang-llvm/clang-r*)
+          
+          export PATH="$PWD/prebuilts/build-tools/path/linux-x86:$CLANG_DIR/bin:$PWD/prebuilts/gcc-arm64/bin:/usr/bin:/bin:$PATH"
 
-          # GANTI 'enfield_defconfig' sesuai nama file di arch/arm64/configs/
           DEFCONFIG="oppo6765_defconfig"
 
+          # 1. Terapkan defconfig dasar
           make O=out ARCH=arm64 "$DEFCONFIG"
+          
+          # 2. PENTING: Mengisi otomatis opsi konfigurasi baru agar tidak memicu "Error in reading or end of file"
+          make O=out ARCH=arm64 olddefconfig
+
+          # 3. Mulai proses kompilasi dengan LLVM/Clang terintegrasi
           make -j$(nproc --all) O=out \
             ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-android- \
-            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
             LD=ld.lld \
             AR=llvm-ar \
             NM=llvm-nm \
             OBJCOPY=llvm-objcopy \
             OBJDUMP=llvm-objdump \
             STRIP=llvm-strip \
-            LLVM_IAS=0
+            LLVM_IAS=1
 
       - name: Pack AnyKernel3 Zip
         run: |
@@ -70,10 +89,11 @@ jobs:
             exit 1
           fi
 
-          # Konfigurasi dasar AnyKernel3 untuk Realme C12 (RMX2185)
+          # Menyesuaikan konfigurasi AnyKernel3 untuk Realme C12 (RMX2185 / RMX2189)
+          sed -i 's/kernel.string=.*/kernel.string=Enfield Kernel by github-actions/' anykernel3/anykernel.sh
           sed -i 's/device.name1=.*/device.name1=RMX2185/' anykernel3/anykernel.sh
           sed -i 's/device.name2=.*/device.name2=RMX2189/' anykernel3/anykernel.sh
-          sed -i 's|block=.*|block=/dev/block/platform/bootdevice/by-name/boot;|' anykernel3/anykernel.sh
+          sed -i 's|BLOCK=.*|BLOCK=/dev/block/platform/bootdevice/by-name/boot;|' anykernel3/anykernel.sh
 
           cp "$IMAGE_PATH" anykernel3/
           cd anykernel3
