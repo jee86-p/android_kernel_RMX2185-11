@@ -53,35 +53,39 @@ jobs:
           export KBUILD_BUILD_USER="github-actions"
           export KBUILD_BUILD_HOST="blackswan"
           
-          # Deteksi folder Clang secara otomatis
+          # 1. Ambil path Clang secara dinamis
           CLANG_DIR=$(ls -d $PWD/prebuilts/clang-llvm/clang-r*)
           
-          # Susun PATH dengan menempatkan binari Clang dan GCC ARM64 di posisi paling depan
+          # 2. Susun PATH secara ketat
           export PATH="$PWD/prebuilts/build-tools/path/linux-x86:$CLANG_DIR/bin:$PWD/prebuilts/gcc-arm64/bin:/usr/bin:/bin:$PATH"
+
+          # 3. PATCH FIX: Paksa Makefile utama menggunakan assembler ARM64 dari GCC (Mengatasi -EL error)
+          # Ini akan mengganti deteksi pencarian biner 'as' default milik Host menjadi cross-compiler ARM64
+          sed -i 's/OBJDUMP\t:= $(CROSS_COMPILE)objdump/OBJDUMP\t:= $(CROSS_COMPILE)objdump\nAS\t:= $(CROSS_COMPILE)as/g' Makefile
 
           DEFCONFIG="oppo6765_defconfig"
 
-          # 1. Terapkan defconfig dasar
+          # 4. Terapkan defconfig dasar dengan mengarahkan folder output (O=out)
           make O=out ARCH=arm64 "$DEFCONFIG"
           
-          # 2. Isi otomatis opsi konfigurasi baru agar tidak interaktif
-          make O=out ARCH=arm64 olddefconfig
+          # 5. PATCH INTERAKTIF: Jalankan syncconfig secara non-interaktif langsung ke folder 'out'
+          # Ini akan membungkam total "Error in reading or end of file"
+          yes "" | make O=out ARCH=arm64 oldconfig
 
-          # 3. Mulai kompilasi dengan menambahkan parameter target assembler luar (AS) secara eksplisit
+          # 6. Jalankan kompilasi penuh
           make -j$(nproc --all) O=out \
             ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-android- \
             CROSS_COMPILE_ARM32=arm-linux-androideabi- \
-            AS=aarch64-linux-android-as \
             LD=ld.lld \
             AR=llvm-ar \
             NM=llvm-nm \
             OBJCOPY=llvm-objcopy \
             OBJDUMP=llvm-objdump \
             STRIP=llvm-strip \
-            LLVM_IAS=1
+            LLVM_IAS=0
 
       - name: Pack AnyKernel3 Zip
         run: |
