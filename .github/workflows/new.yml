@@ -51,11 +51,12 @@ jobs:
           READELF=llvm-readelf \
           CROSS_COMPILE=aarch64-linux-android- \
           CLANG_TRIPLE=aarch64-linux-gnu-
-          
+
     - name: 5. Upload Hasil Build (Artifacts)
-        uses: actions/upload-artifact@v4
-        with:
-          name: kernel-oppo6765-${{ github.sha }}
-          path: |
-            source/kernel_out/arch/arm64/boot/Image*
-            source/kernel_out/arch/arm64/boot/dts/
+      uses: actions/upload-artifact@v4
+      with:
+        name: kernel-oppo6765-${{ github.sha }}
+        path: |
+          ~/out/arch/arm64/boot/Image*
+          ~/out/arch/arm64/boot/dts/
+
