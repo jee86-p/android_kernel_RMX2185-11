@@ -53,10 +53,10 @@ jobs:
           export KBUILD_BUILD_USER="github-actions"
           export KBUILD_BUILD_HOST="blackswan"
           
-          # Mengarahkan PATH ke struktur folder yang benar sesuai hasil clone di atas
-          # Mencari folder bin di dalam clang-llvm secara dinamis karena versinya (seperti clang-rXXXXXX) bisa berubah
+          # Deteksi folder Clang secara otomatis
           CLANG_DIR=$(ls -d $PWD/prebuilts/clang-llvm/clang-r*)
           
+          # Susun PATH dengan menempatkan binari Clang dan GCC ARM64 di posisi paling depan
           export PATH="$PWD/prebuilts/build-tools/path/linux-x86:$CLANG_DIR/bin:$PWD/prebuilts/gcc-arm64/bin:/usr/bin:/bin:$PATH"
 
           DEFCONFIG="oppo6765_defconfig"
@@ -64,15 +64,17 @@ jobs:
           # 1. Terapkan defconfig dasar
           make O=out ARCH=arm64 "$DEFCONFIG"
           
-          # 2. PENTING: Mengisi otomatis opsi konfigurasi baru agar tidak memicu "Error in reading or end of file"
+          # 2. Isi otomatis opsi konfigurasi baru agar tidak interaktif
           make O=out ARCH=arm64 olddefconfig
 
-          # 3. Mulai proses kompilasi dengan LLVM/Clang terintegrasi
+          # 3. Mulai kompilasi dengan menambahkan parameter target assembler luar (AS) secara eksplisit
           make -j$(nproc --all) O=out \
             ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+            AS=aarch64-linux-android-as \
             LD=ld.lld \
             AR=llvm-ar \
             NM=llvm-nm \
