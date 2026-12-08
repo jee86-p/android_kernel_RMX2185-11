@@ -4,7 +4,7 @@ on:
   workflow_dispatch: # Menjalankan build secara manual lewat tombol di tab Actions
   push:
     branches:
-      - clang13
+      - c05-clang18
 
 jobs:
   build:
