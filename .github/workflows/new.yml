@@ -1,21 +1,14 @@
-name: Kernel Compile c05
+name: Build Android Kernel (oppo6765)
 
 on:
-  workflow_dispatch: # Menjalankan build secara manual lewat tombol di tab Actions
   push:
-    branches:
-      - c05-clang18
-      
-      
-  jobs:
+    branches: [ c05-clang18 ]
+  workflow_dispatch:
+
+jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-    - name: Free Up Disk Space
-      run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-          sudo apt-get clean
-
     - name: Checkout Repository
       uses: actions/checkout@v3
       with:
@@ -27,12 +20,15 @@ on:
         echo "Build User: $KBUILD_BUILD_USER"
         echo "Build Host: $KBUILD_BUILD_HOST"
         echo "DATE=$(date +%Y-%m-%d-%H-%M-%S)" >> $GITHUB_ENV
-        echo "LAST_COMMIT=$(git log -1 --pretty='%h - %s (%ci)')" >> $GITHUB_ENV
-        git clone --depth=1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 -b android11-release
+        git clone --depth=1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 -b android10-release
+        wget https://android.googlesource.com/platform//prebuilts/clang/host/linux-x86/+archive/3857008389202edac32d57008bb8c99d2c957f9d/clang-r383902.tar.gz
+        mkdir clang
+        tar -xzf clang-r383902.tar.gz -C clang/
+        rm clang-r383902.tar.gz
         echo "$GITHUB_WORKSPACE/clang/bin:$GITHUB_WORKSPACE/aarch64-linux-android-4.9/bin:/usr/bin:/bin" >> $GITHUB_PATH
         sed -i -E 's/\bpython2\b ?//g; s/  +/ /g' package
         bash package
-
+     
     - name: check clang
       run: |
        clang -v
@@ -55,24 +51,11 @@ on:
           READELF=llvm-readelf \
           CROSS_COMPILE=aarch64-linux-android- \
           CLANG_TRIPLE=aarch64-linux-gnu-
-            
-    - name: Pack AnyKernel3 Zip
-      run: |
-          IMAGE_PATH="out/arch/arm64/boot/Image.gz-dtb"
-          if [ ! -f "$IMAGE_PATH" ]; then
-            echo "Build gagal! Image.gz-dtb tidak ditemukan."
-            exit 1
-          fi
-
-          # Menyesuaikan konfigurasi AnyKernel3 untuk Realme C12 (RMX2185 / RMX2189)
-          sed -i 's/kernel.string=.*/kernel.string=Enfield Kernel by github-actions/' anykernel3/anykernel.sh
-          sed -i 's/device.name1=.*/device.name1=RMX2185/' anykernel3/anykernel.sh
-          sed -i 's/device.name2=.*/device.name2=RMX2189/' anykernel3/anykernel.sh
-          sed -i 's|BLOCK=.*|BLOCK=/dev/block/platform/bootdevice/by-name/boot;|' anykernel3/anykernel.sh
-
-          cp "$IMAGE_PATH" anykernel3/
-          cd anykernel3
-          ZIP_NAME="Enfield-Kernel-RMX2185-$(date +%Y%m%d-%H%M).zip"
-          zip -r9 "../$ZIP_NAME" * -x .git README.md *placeholder
           
-    
+    - name: 5. Upload Hasil Build (Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-oppo6765-${{ github.sha }}
+          path: |
+            source/kernel_out/arch/arm64/boot/Image*
+            source/kernel_out/arch/arm64/boot/dts/
