@@ -78,6 +78,7 @@ jobs:
           sed -i '/#include <linux\/input.h>/a #ifdef CONFIG_KSU_MANUAL_HOOK\nextern bool ksu_input_hook __read_mostly;\nextern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);\n#endif' drivers/input/input.c
           sed -i '/if (is_event_supported(type, dev->evbit, EV_MAX))/a #ifdef CONFIG_KSU_MANUAL_HOOK\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(\&type, \&code, \&value);\n#endif' drivers/input/input.c
 
+       
       - name: Compile Kernel
         run: |
           export KBUILD_BUILD_HOST="GitHub-Actions"
@@ -85,6 +86,14 @@ jobs:
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
 
           make -j$(nproc --all) O=out ARCH=arm64 oppo6765_defconfig
+          # Cek apakah symbol ksu_handle_execveat benar-benar masuk ke file C
+            grep -n "ksu_handle_execveat" fs/exec.c || { echo "GAGAL PATCH fs/exec.c"; exit 1; }
+            grep -n "ksu_handle_faccessat" fs/open.c || { echo "GAGAL PATCH fs/open.c"; exit 1; }
+            grep -n "ksu_handle_stat" fs/stat.c || { echo "GAGAL PATCH fs/stat.c"; exit 1; }
+            grep -n "ksu_handle_input_handle_event" drivers/input/input.c || { echo "GAGAL PATCH input.c"; exit 1; }
+            
+            # Setelah make O=out ARCH=arm64 oppo6765_defconfig, cek .config final:
+            grep -E "CONFIG_KSU|CONFIG_KPROBES" out/.config
 
           make -j$(nproc --all) ARCH=arm64 O=out \
             CC="ccache clang" \
