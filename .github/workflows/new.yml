@@ -29,12 +29,15 @@ jobs:
 
       - name: Setup AOSP Clang 18 (r522817)
         run: |
-          git clone --depth=1 --filter=blob:none --sparse https://github.com clang-repo
+          HOST="https://github.com"
+          REPO="msft-mirror-aosp/platform.prebuilts.clang.host.linux-x86.git"
+          git clone --depth=1 --filter=blob:none --sparse "${HOST}/${REPO}" clang-repo
           cd clang-repo
           git sparse-checkout set clang-r522817
           mv clang-r522817 ../clang
           cd ..
           rm -rf clang-repo
+
 
 
       - name: Compile Kernel
@@ -64,7 +67,9 @@ jobs:
 
       - name: Package with AnyKernel3
         run: |
-          git clone --depth=1 https://github.com AnyKernel3
+          AK_HOST="https://github.com"
+          AK_REPO="osm0sis/AnyKernel3.git"
+          git clone --depth=1 "${AK_HOST}/${AK_REPO}" AnyKernel3
           
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
           sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/g' AnyKernel3/anykernel.sh
@@ -83,8 +88,3 @@ jobs:
           cd AnyKernel3
           zip -r9 "../RealmeC12-RMX2185-Kernel-$(date +%Y%m%d).zip" * -x .git README.md *placeholder
 
-      - name: Upload Kernel Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: RealmeC12-RMX2185-AnyKernel3
-          path: RealmeC12-RMX2185-Kernel-*.zip
