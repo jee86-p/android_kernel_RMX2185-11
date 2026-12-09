@@ -29,11 +29,13 @@ jobs:
 
       - name: Setup AOSP Clang 18 (r522817)
         run: |
-          mkdir -p clang
-          cd clang
-          wget -q https://googlesource.com
-          tar -xf clang-r522817.tar.gz
-          rm clang-r522817.tar.gz
+          git clone --depth=1 --filter=blob:none --sparse https://github.com clang-repo
+          cd clang-repo
+          git sparse-checkout set clang-r522817
+          mv clang-r522817 ../clang
+          cd ..
+          rm -rf clang-repo
+
 
       - name: Compile Kernel
         run: |
