@@ -38,47 +38,40 @@ jobs:
           cd ..
           rm -rf clang-repo
 
-      - name: Integrate SukiSU-Nova & Manual Hooks
+      - name: Integrate SukiSU-Nova
         run: |
           rm -rf KernelSU drivers/kernelsu
           sed -i '/kernelsu/d' drivers/Makefile drivers/Kconfig
 
-          # Gunakan branch nongki / main SukiSU-Ultra
-          #curl -LSs "https://githubusercontent.com" | bash -s nongki
+          # 1. Jalankan setup.sh SukiSU-Ultra (pecah URL agar tidak terpotong)
+          RAW="https://githubusercontent.com"
+          REPO_PATH="SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh"
+          curl -LSs "${RAW}/${REPO_PATH}" -o setup_ksu.sh
+          bash setup_ksu.sh nongki
+          rm -f setup_ksu.sh
 
-          RAW_GH="https://githubusercontent.com"
-          SCRIPT_PATH="SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh"
-          curl -LSs "${RAW_GH}/${SCRIPT_PATH}" | bash -s nongki
+          # 2. Pastikan folder & Kconfig SukiSU benar-benar terpasang
+          if [ ! -f "drivers/kernelsu/Kconfig" ] && [ ! -f "KernelSU/kernel/Kconfig" ]; then
+            echo "ERROR: SukiSU gagal terpasang ke source tree!"
+            exit 1
+          fi
 
+          # 3. Lihat opsi Kconfig apa saja yang tersedia di SukiSU
+          cat drivers/kernelsu/Kconfig || cat KernelSU/kernel/Kconfig
+
+          # 4. Aktifkan KSU + OverlayFS + Kprobes di defconfig
           DEFCONFIG="arch/arm64/configs/oppo6765_defconfig"
           ./scripts/config --file "${DEFCONFIG}" \
-          -e KSU \
-          -e KSU_MANUAL_HOOK \
-          -d KSU_WITH_KPROBES \
-          -d KPM \
-          -e KALLSYMS \
-          -e KALLSYMS_ALL \
-          -e MODULES
+            -e KSU \
+            -e OVERLAY_FS \
+            -e KALLSYMS \
+            -e KALLSYMS_ALL \
+            -e KPROBES \
+            -e HAVE_KPROBES \
+            -e KPROBE_EVENTS \
+            -e MODULES \
+            -d KPM
 
-
-          # --- Injeksi Manual Hook SukiSU untuk Kernel 4.14 ---
-          # 1. fs/exec.c
-          sed -i '/#include <linux\/fs.h>/a #ifdef CONFIG_KSU_MANUAL_HOOK\nextern bool ksu_execveat_hook __read_mostly;\nextern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\nextern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n#endif' fs/exec.c
-          sed -i '/return do_execveat_common(AT_FDCWD, filename, argv, envp, 0);/i #ifdef CONFIG_KSU_MANUAL_HOOK\n\tif (unlikely(ksu_execveat_hook))\n\t\tksu_handle_execveat((int *)AT_FDCWD, \&filename, \&argv, \&envp, 0);\n\telse\n\t\tksu_handle_execveat_sucompat((int *)AT_FDCWD, \&filename, \&argv, \&envp, 0);\n#endif' fs/exec.c
-
-          # 2. fs/open.c (faccessat)
-          sed -i '/#include <linux\/fs.h>/a #ifdef CONFIG_KSU_MANUAL_HOOK\nextern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);\n#endif' fs/open.c
-          sed -i '/if (mode & ~S_IRWXO)/i #ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_faccessat(\&dfd, \&filename, \&mode, NULL);\n#endif' fs/open.c
-
-          # 3. fs/stat.c (vfs_statx)
-          sed -i '/#include <linux\/fs.h>/a #ifdef CONFIG_KSU_MANUAL_HOOK\nextern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);\n#endif' fs/stat.c
-          sed -i '/if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |/i #ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_stat(\&dfd, \&filename, \&flags);\n#endif' fs/stat.c
-
-          # 4. drivers/input/input.c (Volume key safe mode)
-          sed -i '/#include <linux\/input.h>/a #ifdef CONFIG_KSU_MANUAL_HOOK\nextern bool ksu_input_hook __read_mostly;\nextern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);\n#endif' drivers/input/input.c
-          sed -i '/if (is_event_supported(type, dev->evbit, EV_MAX))/a #ifdef CONFIG_KSU_MANUAL_HOOK\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(\&type, \&code, \&value);\n#endif' drivers/input/input.c
-
-       
       - name: Compile Kernel
         run: |
           export KBUILD_BUILD_HOST="GitHub-Actions"
@@ -86,14 +79,13 @@ jobs:
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
 
           make -j$(nproc --all) O=out ARCH=arm64 oppo6765_defconfig
-          # Cek apakah symbol ksu_handle_execveat benar-benar masuk ke file C
-            grep -n "ksu_handle_execveat" fs/exec.c || { echo "GAGAL PATCH fs/exec.c"; exit 1; }
-            grep -n "ksu_handle_faccessat" fs/open.c || { echo "GAGAL PATCH fs/open.c"; exit 1; }
-            grep -n "ksu_handle_stat" fs/stat.c || { echo "GAGAL PATCH fs/stat.c"; exit 1; }
-            grep -n "ksu_handle_input_handle_event" drivers/input/input.c || { echo "GAGAL PATCH input.c"; exit 1; }
-            
-            # Setelah make O=out ARCH=arm64 oppo6765_defconfig, cek .config final:
-            grep -E "CONFIG_KSU|CONFIG_KPROBES" out/.config
+
+          # 5. WAJIB CEK: Pastikan CONFIG_KSU=y benar-benar bertahan di out/.config!
+          if ! grep -q "^CONFIG_KSU=y" out/.config; then
+            echo "ERROR: CONFIG_KSU=y terhapus oleh make defconfig!"
+            grep -i "ksu" out/.config || true
+            exit 1
+          fi
 
           make -j$(nproc --all) ARCH=arm64 O=out \
             CC="ccache clang" \
@@ -109,6 +101,7 @@ jobs:
             STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
 
       - name: Package with AnyKernel3
         run: |
