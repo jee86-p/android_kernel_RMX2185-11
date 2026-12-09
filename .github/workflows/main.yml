@@ -52,13 +52,14 @@ jobs:
 
           DEFCONFIG="arch/arm64/configs/oppo6765_defconfig"
           ./scripts/config --file "${DEFCONFIG}" \
-            -e KSU \
-            -e KSU_MANUAL_HOOK \
-            -d KSU_WITH_KPROBES \
-            -e KPM \
-            -e KALLSYMS \
-            -e KALLSYMS_ALL \
-            -e MODULES
+          -e KSU \
+          -e KSU_MANUAL_HOOK \
+          -d KSU_WITH_KPROBES \
+          -d KPM \
+          -e KALLSYMS \
+          -e KALLSYMS_ALL \
+          -e MODULES
+
 
           # --- Injeksi Manual Hook SukiSU untuk Kernel 4.14 ---
           # 1. fs/exec.c
@@ -100,24 +101,23 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 
-      - name: Patch Image for KPM & Package with AnyKernel3
+      - name: Package with AnyKernel3
         run: |
           GH="https://github.com"
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" AnyKernel3
 
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
-          sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/g' AnyKernel3/anykernel.sh
+          sed -i 's/block=\/dev/block/platform/bootdevice/by-name/boot;/block=auto;/g' AnyKernel3/anykernel.sh
           sed -i 's/is_slot_device=0;/is_slot_device=auto;/g' AnyKernel3/anykernel.sh
 
-          cd out/arch/arm64/boot
-          PATCH_PATH="SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/latest/download/patch_linux"
-          curl -LSs "${GH}/${PATCH_PATH}" -o patch_linux
-          chmod +x patch_linux
-          ./patch_linux
-          if [ -f "oImage" ]; then
-            mv oImage Image
+          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+
+          if [ -f "out/arch/arm64/boot/dtbo.img" ]; then
+            cp out/arch/arm64/boot/dtbo.img AnyKernel3/
           fi
-          gzip -n -f -9 Image
+
+          cd AnyKernel3
+          zip -r9 "../RealmeC12-RMX2185-SukiSUNova-$(date +%Y%m%d).zip" * -x .git README.md *placeholder
 
           # Gabungkan Image.gz yang sudah dipatch dengan DTB MT6765
           DTB_FILE=$(find dts/mediatek -name "*.dtb" | head -n 1)
