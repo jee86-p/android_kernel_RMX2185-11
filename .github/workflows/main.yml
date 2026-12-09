@@ -44,7 +44,11 @@ jobs:
           sed -i '/kernelsu/d' drivers/Makefile drivers/Kconfig
 
           # Gunakan branch nongki / main SukiSU-Ultra
-          curl -LSs "https://githubusercontent.com" | bash -s nongki
+          #curl -LSs "https://githubusercontent.com" | bash -s nongki
+
+          RAW_GH="https://githubusercontent.com"
+          SCRIPT_PATH="SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh"
+          curl -LSs "${RAW_GH}/${SCRIPT_PATH}" | bash -s nongki
 
           DEFCONFIG="arch/arm64/configs/oppo6765_defconfig"
           ./scripts/config --file "${DEFCONFIG}" \
@@ -98,14 +102,16 @@ jobs:
 
       - name: Patch Image for KPM & Package with AnyKernel3
         run: |
-          git clone --depth=1 "https://github.com" AnyKernel3
+          GH="https://github.com"
+          git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" AnyKernel3
 
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
           sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/g' AnyKernel3/anykernel.sh
           sed -i 's/is_slot_device=0;/is_slot_device=auto;/g' AnyKernel3/anykernel.sh
 
           cd out/arch/arm64/boot
-          curl -LSs "https://github.com" -o patch_linux
+          PATCH_PATH="SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/latest/download/patch_linux"
+          curl -LSs "${GH}/${PATCH_PATH}" -o patch_linux
           chmod +x patch_linux
           ./patch_linux
           if [ -f "oImage" ]; then
@@ -128,8 +134,6 @@ jobs:
           cd "$GITHUB_WORKSPACE/AnyKernel3"
           zip -r9 "../RealmeC12-RMX2185-SukiSUNova-$(date +%Y%m%d).zip" * -x .git README.md *placeholder
 
-          cd AnyKernel3
-          zip -r9 "../RealmeC12-RMX2185-SukiSUNova-$(date +%Y%m%d).zip" * -x .git README.md *placeholder
 
       - name: Upload Kernel Artifact
         uses: actions/upload-artifact@v4
