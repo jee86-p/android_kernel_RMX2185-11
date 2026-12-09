@@ -38,25 +38,40 @@ jobs:
           cd ..
           rm -rf clang-repo
 
-      - name: Integrate SukiSU-Nova
+      - name: Integrate SukiSU-Nova & Manual Hooks
         run: |
-          # Bersihkan folder/entri KernelSU bawaan jika ada agar tidak bentrok
           rm -rf KernelSU drivers/kernelsu
           sed -i '/kernelsu/d' drivers/Makefile drivers/Kconfig
 
-          # Unduh dan jalankan skrip setup SukiSU-Nova (branch builtin)
-          SUKI_URL="https://githubusercontent.com"
-          curl -LSs "${SUKI_URL}" | bash -s builtin
+          # Gunakan branch nongki / main SukiSU-Ultra
+          curl -LSs "https://githubusercontent.com" | bash -s nongki
 
-          # Aktifkan konfigurasi wajib SukiSU-Nova & KPM di oppo6765_defconfig
           DEFCONFIG="arch/arm64/configs/oppo6765_defconfig"
-          echo "CONFIG_KSU=y" >> "${DEFCONFIG}"
-          echo "CONFIG_KPM=y" >> "${DEFCONFIG}"
-          echo "CONFIG_KALLSYMS=y" >> "${DEFCONFIG}"
-          echo "CONFIG_KALLSYMS_ALL=y" >> "${DEFCONFIG}"
-          echo "CONFIG_KPROBES=y" >> "${DEFCONFIG}"
-          echo "CONFIG_HAVE_KPROBES=y" >> "${DEFCONFIG}"
-          echo "CONFIG_KPROBE_EVENTS=y" >> "${DEFCONFIG}"
+          ./scripts/config --file "${DEFCONFIG}" \
+            -e KSU \
+            -e KSU_MANUAL_HOOK \
+            -d KSU_WITH_KPROBES \
+            -e KPM \
+            -e KALLSYMS \
+            -e KALLSYMS_ALL \
+            -e MODULES
+
+          # --- Injeksi Manual Hook SukiSU untuk Kernel 4.14 ---
+          # 1. fs/exec.c
+          sed -i '/#include <linux\/fs.h>/a #ifdef CONFIG_KSU_MANUAL_HOOK\nextern bool ksu_execveat_hook __read_mostly;\nextern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\nextern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n#endif' fs/exec.c
+          sed -i '/return do_execveat_common(AT_FDCWD, filename, argv, envp, 0);/i #ifdef CONFIG_KSU_MANUAL_HOOK\n\tif (unlikely(ksu_execveat_hook))\n\t\tksu_handle_execveat((int *)AT_FDCWD, \&filename, \&argv, \&envp, 0);\n\telse\n\t\tksu_handle_execveat_sucompat((int *)AT_FDCWD, \&filename, \&argv, \&envp, 0);\n#endif' fs/exec.c
+
+          # 2. fs/open.c (faccessat)
+          sed -i '/#include <linux\/fs.h>/a #ifdef CONFIG_KSU_MANUAL_HOOK\nextern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);\n#endif' fs/open.c
+          sed -i '/if (mode & ~S_IRWXO)/i #ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_faccessat(\&dfd, \&filename, \&mode, NULL);\n#endif' fs/open.c
+
+          # 3. fs/stat.c (vfs_statx)
+          sed -i '/#include <linux\/fs.h>/a #ifdef CONFIG_KSU_MANUAL_HOOK\nextern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);\n#endif' fs/stat.c
+          sed -i '/if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |/i #ifdef CONFIG_KSU_MANUAL_HOOK\n\tksu_handle_stat(\&dfd, \&filename, \&flags);\n#endif' fs/stat.c
+
+          # 4. drivers/input/input.c (Volume key safe mode)
+          sed -i '/#include <linux\/input.h>/a #ifdef CONFIG_KSU_MANUAL_HOOK\nextern bool ksu_input_hook __read_mostly;\nextern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);\n#endif' drivers/input/input.c
+          sed -i '/if (is_event_supported(type, dev->evbit, EV_MAX))/a #ifdef CONFIG_KSU_MANUAL_HOOK\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(\&type, \&code, \&value);\n#endif' drivers/input/input.c
 
       - name: Compile Kernel
         run: |
@@ -81,25 +96,37 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 
-      - name: Package with AnyKernel3
+      - name: Patch Image for KPM & Package with AnyKernel3
         run: |
-          AK_HOST="https://github.com"
-          AK_REPO="osm0sis/AnyKernel3.git"
-          git clone --depth=1 "${AK_HOST}/${AK_REPO}" AnyKernel3
-          
+          git clone --depth=1 "https://github.com" AnyKernel3
+
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
           sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/g' AnyKernel3/anykernel.sh
           sed -i 's/is_slot_device=0;/is_slot_device=auto;/g' AnyKernel3/anykernel.sh
 
-          if [ -f "out/arch/arm64/boot/Image.gz-dtb" ]; then
-            cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
-          elif [ -f "out/arch/arm64/boot/Image.gz" ]; then
-            cp out/arch/arm64/boot/Image.gz AnyKernel3/
+          cd out/arch/arm64/boot
+          curl -LSs "https://github.com" -o patch_linux
+          chmod +x patch_linux
+          ./patch_linux
+          if [ -f "oImage" ]; then
+            mv oImage Image
+          fi
+          gzip -n -f -9 Image
+
+          # Gabungkan Image.gz yang sudah dipatch dengan DTB MT6765
+          DTB_FILE=$(find dts/mediatek -name "*.dtb" | head -n 1)
+          if [ -n "$DTB_FILE" ]; then
+            cat Image.gz "$DTB_FILE" > "$GITHUB_WORKSPACE/AnyKernel3/Image.gz-dtb"
+          else
+            cp Image.gz "$GITHUB_WORKSPACE/AnyKernel3/"
           fi
 
-          if [ -f "out/arch/arm64/boot/dtbo.img" ]; then
-            cp out/arch/arm64/boot/dtbo.img AnyKernel3/
+          if [ -f "dtbo.img" ]; then
+            cp dtbo.img "$GITHUB_WORKSPACE/AnyKernel3/"
           fi
+
+          cd "$GITHUB_WORKSPACE/AnyKernel3"
+          zip -r9 "../RealmeC12-RMX2185-SukiSUNova-$(date +%Y%m%d).zip" * -x .git README.md *placeholder
 
           cd AnyKernel3
           zip -r9 "../RealmeC12-RMX2185-SukiSUNova-$(date +%Y%m%d).zip" * -x .git README.md *placeholder
