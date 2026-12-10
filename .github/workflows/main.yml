@@ -19,78 +19,58 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            bc bison build-essential ccache curl flex \
-            git gnupg gperf imagemagick liblz4-tool \
-            libncurses5-dev libsdl1.2-dev libssl-dev \
-            libxml2 libxml2-utils lzop pngcrush rsync \
-            schedtool squashfs-tools xsltproc zip \
-            zlib1g-dev python3 wget \
+            bc bison build-essential curl flex \
+            git liblz4-tool libncurses5-dev libssl-dev \
+            python3 zip zlib1g-dev \
             binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
 
       - name: Setup AOSP Clang 18 (r522817)
         run: |
-          HOST="https://github.com"
-          REPO="msft-mirror-aosp/platform.prebuilts.clang.host.linux-x86.git"
-          git clone --depth=1 --filter=blob:none --sparse "${HOST}/${REPO}" clang-repo
-          cd clang-repo
-          git sparse-checkout set clang-r522817
-          mv clang-r522817 ../clang
-          cd ..
+          git clone --depth=1 --filter=blob:none --sparse \
+            https://github.com clang-repo
+          git -C clang-repo sparse-checkout set clang-r522817
+          mv clang-repo/clang-r522817 clang
           rm -rf clang-repo
 
-      - name: Integrate SukiSU-Nova
+      - name: Integrate SukiSU-Nova (Manual)
         run: |
+          set -euo pipefail
           rm -rf KernelSU drivers/kernelsu
           sed -i '/kernelsu/d' drivers/Makefile drivers/Kconfig
 
-          # 1. Jalankan setup.sh SukiSU-Ultra (pecah URL agar tidak terpotong)
-          RAW="https://githubusercontent.com"
-          REPO_PATH="SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh"
-          curl -LSs "${RAW}/${REPO_PATH}" -o setup_ksu.sh
-          bash setup_ksu.sh nongki
-          rm -f setup_ksu.sh
+          git clone --depth=1 https://github.com KernelSU
+          ln -sfn ../KernelSU/kernel drivers/kernelsu
+          printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+          sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
 
-          # 2. Pastikan folder & Kconfig SukiSU benar-benar terpasang
-          if [ ! -f "drivers/kernelsu/Kconfig" ] && [ ! -f "KernelSU/kernel/Kconfig" ]; then
-            echo "ERROR: SukiSU gagal terpasang ke source tree!"
-            exit 1
-          fi
+          echo "=== Kconfig SukiSU-Nova ==="
+          cat drivers/kernelsu/Kconfig
 
-          # 3. Lihat opsi Kconfig apa saja yang tersedia di SukiSU
-          cat drivers/kernelsu/Kconfig || cat KernelSU/kernel/Kconfig
+          echo "=== Simbol hook di KernelSU/kernel ==="
+          grep -rnE 'ksu_handle_' KernelSU/kernel/ || true
 
-          # 4. Aktifkan KSU + OverlayFS + Kprobes di defconfig
           DEFCONFIG="arch/arm64/configs/oppo6765_defconfig"
           ./scripts/config --file "${DEFCONFIG}" \
             -e KSU \
             -e OVERLAY_FS \
-            -e KALLSYMS \
-            -e KALLSYMS_ALL \
-            -e KPROBES \
-            -e HAVE_KPROBES \
-            -e KPROBE_EVENTS \
-            -e MODULES \
+            -d KSU_KPROBES_HOOK \
             -d KPM
 
       - name: Compile Kernel
         run: |
+          set -euo pipefail
           export KBUILD_BUILD_HOST="GitHub-Actions"
           export KBUILD_BUILD_USER="Builder"
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
 
           make -j$(nproc --all) O=out ARCH=arm64 oppo6765_defconfig
-
-          # 5. WAJIB CEK: Pastikan CONFIG_KSU=y benar-benar bertahan di out/.config!
-          if ! grep -q "^CONFIG_KSU=y" out/.config; then
-            echo "ERROR: CONFIG_KSU=y terhapus oleh make defconfig!"
-            grep -i "ksu" out/.config || true
-            exit 1
-          fi
+          grep -E 'KSU|OVERLAY_FS|KPROBES|KPM' out/.config || true
+          grep -q '^CONFIG_KSU=y' out/.config
 
           make -j$(nproc --all) ARCH=arm64 O=out \
-            CC="ccache clang" \
-            HOSTCC="ccache clang" \
-            HOSTCXX="ccache clang++" \
+            CC=clang \
+            HOSTCC=clang \
+            HOSTCXX=clang++ \
             LD=ld.lld \
             AR=llvm-ar \
             NM=llvm-nm \
@@ -102,41 +82,26 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 
+          echo "=== Objek KSU ter-compile ==="
+          find out/drivers/kernelsu -name '*.o'
+          test -n "$(find out/drivers/kernelsu -name '*.o')"
 
       - name: Package with AnyKernel3
         run: |
-          GH="https://github.com"
-          git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" AnyKernel3
-
+          set -euo pipefail
+          git clone --depth=1 https://github.com AnyKernel3
           sed -i 's|do.devicecheck=1|do.devicecheck=0|g' AnyKernel3/anykernel.sh
-          sed -i 's|^block=.*|block=auto;|g' AnyKernel3/anykernel.sh
-          sed -i 's|^is_slot_device=.*|is_slot_device=auto;|g' AnyKernel3/anykernel.sh
-
+          sed -i 's|block=.*|block=/dev/block/by-name/boot;|g' AnyKernel3/anykernel.sh
+          sed -i 's|is_slot_device=.*|is_slot_device=0;|g' AnyKernel3/anykernel.sh
+          grep -E 'do\.devicecheck|block=|is_slot_device=' AnyKernel3/anykernel.sh
 
           cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
-
-          if [ -f "out/arch/arm64/boot/dtbo.img" ]; then
+          if [ -f out/arch/arm64/boot/dtbo.img ]; then
             cp out/arch/arm64/boot/dtbo.img AnyKernel3/
           fi
 
           cd AnyKernel3
-          zip -r9 "../RealmeC12-RMX2185-SukiSUNova-$(date +%Y%m%d).zip" * -x .git README.md *placeholder
-
-          # Gabungkan Image.gz yang sudah dipatch dengan DTB MT6765
-          DTB_FILE=$(find dts/mediatek -name "*.dtb" | head -n 1)
-          if [ -n "$DTB_FILE" ]; then
-            cat Image.gz "$DTB_FILE" > "$GITHUB_WORKSPACE/AnyKernel3/Image.gz-dtb"
-          else
-            cp Image.gz "$GITHUB_WORKSPACE/AnyKernel3/"
-          fi
-
-          if [ -f "dtbo.img" ]; then
-            cp dtbo.img "$GITHUB_WORKSPACE/AnyKernel3/"
-          fi
-
-          cd "$GITHUB_WORKSPACE/AnyKernel3"
-          zip -r9 "../RealmeC12-RMX2185-SukiSUNova-$(date +%Y%m%d).zip" * -x .git README.md *placeholder
-
+          zip -r9 "../RealmeC12-RMX2185-SukiSUNova-$(date +%Y%m%d).zip" . -x '.git/*' 'README.md' '*placeholder'
 
       - name: Upload Kernel Artifact
         if: always()
@@ -146,6 +111,5 @@ jobs:
           path: |
             RealmeC12-RMX2185-SukiSUNova-*.zip
             out/arch/arm64/boot/Image.gz-dtb
-            out/arch/arm64/boot/Image.gz
             out/arch/arm64/boot/dtbo.img
           if-no-files-found: warn
