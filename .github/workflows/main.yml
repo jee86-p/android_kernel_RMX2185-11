@@ -26,11 +26,13 @@ jobs:
 
       - name: Setup AOSP Clang 18 (r522817)
         run: |
+          set -euo pipefail
           git clone --depth=1 --filter=blob:none --sparse \
             https://github.com clang-repo
           git -C clang-repo sparse-checkout set clang-r522817
           mv clang-repo/clang-r522817 clang
           rm -rf clang-repo
+
 
       - name: Integrate SukiSU-Nova (Manual)
         run: |
